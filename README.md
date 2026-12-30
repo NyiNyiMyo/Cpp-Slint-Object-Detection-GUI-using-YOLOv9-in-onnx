@@ -1,2 +1,2 @@
-# Cpp-Slint-Object-Detection-GUI-using-YOLOv11-in-onnx
-YOLO ONNX object detection inference in Desktop
+# Cpp-Slint-Object-Detection-GUI-using-YOLOv9-in-onnx
+YOLOv9 ONNX object detection inference in Desktop
