@@ -1,0 +1,246 @@
+import { Slider, ListView } from "std-widgets.slint";
+
+export struct ResultRow { tint: color, name: string, count: int, best: string }
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: #e5533d;
+    in property <color> ink: white;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 38px;
+    min-width: 112px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    background: !enabled ? #44345f : ta.pressed ? tint.darker(30%) : ta.has-hover ? tint.brighter(20%) : tint;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.text;
+        color: root.enabled ? root.ink : #9d8fb8;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component App inherits Window {
+    title: "YOLOv9 Object Detection - Slint (ONNX)";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 960px;
+    min-height: 620px;
+    default-font-family: "Segoe UI";
+    background: #1b0f33;
+
+    in property <image> frame;
+    in property <bool> has-frame;
+    in property <bool> playing;
+    in property <string> status: "Starting...";
+    in property <string> model-info: "No model loaded";
+    in property <[ResultRow]> results;
+    in property <int> total;
+    in-out property <int> mode: 0;
+    in-out property <float> conf: 0.30;
+    in-out property <float> iou: 0.40;
+
+    callback action(string);
+    callback mode-picked(int);
+    callback thresholds-changed();
+
+    VerticalLayout {
+        // Header: title left, mode tabs right
+        Rectangle {
+            height: 68px;
+            background: @linear-gradient(90deg, #4b1d7a 0%, #2a1650 100%);
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 18px;
+                spacing: 16px;
+                Text {
+                    text: "📟 Makers - YOLOv9 Object Detection";
+                    color: white;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 500px;
+                    background: #150b28;
+                    border-radius: 14px;
+                    HorizontalLayout {
+                        padding: 5px;
+                        spacing: 6px;
+                        for name[i] in ["Image", "Video", "Webcam", "Folder"]: Btn {
+                            text: name;
+                            tint: root.mode == i ? #ffc53d : #3b2766;
+                            ink: root.mode == i ? #1b0f33 : white;
+                            clicked => {
+                                root.mode = i;
+                                root.mode-picked(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 3px; background: #e5533d; }
+
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 14px;
+
+            // Side panel: model, thresholds, actions, results
+            Rectangle {
+                width: 320px;
+                background: #2a1a4a;
+                border-radius: 16px;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+
+                    Btn { text: "Load model (ONNX)"; tint: #3867b7; clicked => { root.action("model"); } }
+                    Text { text: root.model-info; color: #c9bbe6; horizontal-alignment: center; overflow: elide; }
+
+                    Text { text: "Confidence  " + Math.round(root.conf * 100) / 100; color: #ffb4a6; }
+                    Slider { minimum: 0.05; maximum: 0.95; value <=> root.conf; changed => { root.thresholds-changed(); } }
+                    Text { text: "IoU (overlap)  " + Math.round(root.iou * 100) / 100; color: #ffb4a6; }
+                    Slider { minimum: 0.05; maximum: 0.95; value <=> root.iou; changed => { root.thresholds-changed(); } }
+                    Rectangle { height: 1px; background: #55408a; }
+
+                    if root.mode == 0: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Select image"; clicked => { root.action("open-image"); } }
+                            Btn { text: "Clear"; tint: #6b4a9c; clicked => { root.action("clear"); } }
+                        }
+                        Btn { text: "Save result"; tint: #1f8a70; enabled: root.has-frame; clicked => { root.action("save"); } }
+                    }
+                    if root.mode == 1: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Select video"; clicked => { root.action("open-video"); } }
+                            Btn { text: root.playing ? "Pause" : "Play"; tint: #1f8a70; enabled: root.has-frame; clicked => { root.action("toggle"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Stop"; tint: #b83b5e; enabled: root.has-frame; clicked => { root.action("stop"); } }
+                            Btn { text: "Clear"; tint: #6b4a9c; clicked => { root.action("clear"); } }
+                        }
+                    }
+                    if root.mode == 2: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Start webcam"; enabled: !root.playing; clicked => { root.action("cam-start"); } }
+                            Btn { text: "Swap cam"; tint: #3867b7; clicked => { root.action("cam-swap"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Stop"; tint: #b83b5e; enabled: root.playing; clicked => { root.action("cam-stop"); } }
+                            Btn { text: "Capture"; tint: #1f8a70; enabled: root.has-frame; clicked => { root.action("capture"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Rescan cameras"; tint: #3867b7; clicked => { root.action("rescan"); } }
+                            Btn { text: "Clear"; tint: #6b4a9c; clicked => { root.action("clear"); } }
+                        }
+                    }
+                    if root.mode == 3: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Select folder"; clicked => { root.action("open-folder"); } }
+                            Btn { text: "Shuffle 4 images"; tint: #3867b7; clicked => { root.action("shuffle"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: "Save result"; tint: #1f8a70; enabled: root.has-frame; clicked => { root.action("save"); } }
+                            Btn { text: "Clear"; tint: #6b4a9c; clicked => { root.action("clear"); } }
+                        }
+                    }
+
+                    // Results table
+                    Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 110px;
+                        background: #150b28;
+                        border-radius: 10px;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            Text { text: "Results: " + root.total + " objects"; color: white; font-weight: 700; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Class"; color: #9d8fb8; horizontal-stretch: 1; }
+                                Text { text: "Count"; color: #9d8fb8; width: 46px; }
+                                Text { text: "Best"; color: #9d8fb8; width: 52px; }
+                            }
+                            Rectangle { height: 1px; background: #55408a; }
+                            ListView {
+                                vertical-stretch: 1;
+                                for row in root.results: HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: 14px;
+                                        Rectangle { height: 14px; border-radius: 3px; background: row.tint; }
+                                    }
+                                    Text { text: row.name; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: row.count; color: white; vertical-alignment: center; width: 46px; }
+                                    Text { text: row.best; color: #ffc53d; vertical-alignment: center; width: 52px; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Viewer
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #100820;
+                border-radius: 16px;
+                border-width: 2px;
+                border-color: #55408a;
+                clip: true;
+                Image {
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    source: root.frame;
+                    image-fit: contain;
+                }
+                if !root.has-frame: Text {
+                    text: root.mode == 0 ? "Select an image to detect objects"
+                        : root.mode == 1 ? "Select a video to start"
+                        : root.mode == 2 ? "Press Start webcam"
+                        : "Select a folder to see 4 random images";
+                    color: #9d8fb8;
+                    font-size: 20px;
+                }
+            }
+        }
+
+        // Status bar
+        Rectangle {
+            height: 34px;
+            background: #3a1760;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: root.status;
+                color: #ffd9d0;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
